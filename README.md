@@ -88,8 +88,16 @@ FCC/SIC controller with an explicit relaxed curve:
 
 The temperatures used here come from Xiaomi's composite `VIRTUAL-SENSOR0`, not
 necessarily the battery temperature shown by Android. Unknown charging schemas
-fail generation instead of being guessed. CPU, GPU, modem, display, and
-emergency platform thermal controls are not modified.
+fail generation instead of being guessed. GPU, modem, display, and emergency
+platform thermal controls retain their original profiles.
+
+On the Xiaomi 14 (`houji`), the module also adjusts the four CPU cluster
+curves in `thermal-normal.conf`. Each curve must match its verified stock
+temperature, clear, and frequency rows before it is adjusted. The new targets
+preserve or raise the original caps and keep the stock targets at and above
+44 °C on `VIRTUAL-SENSOR0`. WALT and any separate Tasker caps still apply.
+The `-newcharger` profile keeps its stock CPU curves. Xiaomi can also use the
+normal profile while charging, so this adjustment follows the active profile.
 
 Xiaomi's charging firmware also exposes independent wired and wireless thermal
 votes outside the encrypted profiles. The module sets both removal controls to

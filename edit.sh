@@ -202,6 +202,7 @@ cache_is_current() {
 }
 
 generate_profiles() {
+    device=$(getprop ro.product.device)
     mkdir -p \
         "$TMPDIR/origin_de" \
         "$TMPDIR/origin_reencrypted" \
@@ -239,7 +240,7 @@ generate_profiles() {
         "$MODDIR/patch-thermal.sh" \
             "$input" \
             "$TMPDIR/edited_de/$filename" \
-            "$TMPDIR/patch-manifest.txt" || {
+            "$TMPDIR/patch-manifest.txt" "$device" || {
             fail "schema validation failed for $filename"
             return 1
         }

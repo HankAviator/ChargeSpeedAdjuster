@@ -1,6 +1,6 @@
 #!/system/bin/sh
 
-# Schema-aware charging thermal patcher for decrypted Xiaomi thermal files.
+# Schema-aware patcher for decrypted Xiaomi thermal profiles.
 # It retains v4.2 compatibility for the battery monitor, installs a relaxed
 # but bounded FCC/SIC curve, and maps Xiaomi's separate wireless-charge
 # temperature controller to a dedicated mitigation curve.
@@ -10,15 +10,16 @@ set -u
 INPUT=${1:-}
 OUTPUT=${2:-}
 MANIFEST=${3:-}
+DEVICE=${4:-}
 
 [ -n "$INPUT" ] && [ -n "$OUTPUT" ] && [ -n "$MANIFEST" ] || {
-    echo "Usage: patch-thermal.sh INPUT OUTPUT MANIFEST" >&2
+    echo "Usage: patch-thermal.sh INPUT OUTPUT MANIFEST [DEVICE]" >&2
     exit 2
 }
 
 filename=${INPUT##*/}
 
-awk -v filename="$filename" -v manifest="$MANIFEST" '
+awk -v filename="$filename" -v manifest="$MANIFEST" -v model="$DEVICE" '
 function reset_section() {
     delete section
     count = 0
@@ -26,6 +27,7 @@ function reset_section() {
     header = ""
     algo_count = 0
     device_count = 0
+    sensor_count = 0
     trig_count = 0
     clr_count = 0
     proportion_count = 0
@@ -51,7 +53,36 @@ function first_field(line, fields) {
     return split(line, fields, /[\t ]+/) ? fields[1] : ""
 }
 
-function flush_section(    i, fields, field, algo, device, schema) {
+function normalized(line) {
+    sub(/\r$/, "", line)
+    gsub(/[\t ]+/, " ", line)
+    sub(/ $/, "", line)
+    return line
+}
+
+function patch_cpu(device, algo, sensor,    row, index_by_row, line) {
+    if (algo_count != 1 || algo != "ss" || device_count != 1 ||
+        header != "[NORMAL-SS-" toupper(device) "]" ||
+        sensor_count != 1 || sensor != "VIRTUAL-SENSOR0" ||
+        trig_count != 1 || clr_count != 1 || target_count != 1)
+        return 0
+
+    index_by_row[1] = trig_index
+    index_by_row[2] = clr_index
+    index_by_row[3] = target_index
+    for (row = 1; row <= 3; row++)
+        if (normalized(section[index_by_row[row]]) != cpu_stock[device, row])
+            return 0
+
+    for (row = 1; row <= 3; row++) {
+        line = cpu_tuned[device, row]
+        gsub(/ /, "\t", line)
+        section[index_by_row[row]] = line
+    }
+    return 1
+}
+
+function flush_section(    i, fields, field, algo, device, sensor, schema) {
     if (count == 0)
         return
 
@@ -63,6 +94,9 @@ function flush_section(    i, fields, field, algo, device, schema) {
         } else if (field == "device") {
             device_count++
             device = fields[2]
+        } else if (field == "sensor") {
+            sensor_count++
+            sensor = fields[2]
         } else if (field == "trig") {
             trig_count++
             if (trig_index == 0)
@@ -109,6 +143,18 @@ function flush_section(    i, fields, field, algo, device, schema) {
             schema = "battery-sic"
         else if (algo == "monitor" && device == "wireless_charge")
             schema = "wireless-monitor"
+    }
+
+    if (model == "houji" && filename == "thermal-normal.conf" &&
+        clean_header ~ /^\[NORMAL-SS-CPU[0257]\]$/) {
+        if (patch_cpu(device, algo, sensor)) {
+            printf "%s|PATCHED|%s|Xiaomi 14 normal CPU curve relaxed\n",
+                filename, header >> manifest
+            patched++
+        } else {
+            printf "%s|UNCHANGED|%s|CPU curve differs from validated stock\n",
+                filename, header >> manifest
+        }
     }
 
     if (schema != "" || is_bat_header ||
@@ -162,6 +208,32 @@ function flush_section(    i, fields, field, algo, device, schema) {
 
 BEGIN {
     reset_section()
+    # Millidegrees Celsius and kHz. Exact stock rows guard against OTA changes.
+    # Keep stock clear points, adding clear points only for the new bands.
+    cpu_stock["cpu0", 1] = "trig 25000 39000 40000 45000 48000"
+    cpu_stock["cpu0", 2] = "clr 23000 37000 39000 43000 46000"
+    cpu_stock["cpu0", 3] = "target 2035200 1689600 1459200 1344000 1017600"
+    cpu_stock["cpu2", 1] = "trig 25000 34000 37000 39000 41000 42000 43000 44000 45000 46000 47000 48000 49000 50000"
+    cpu_stock["cpu2", 2] = "clr 23000 32000 34000 37000 39000 41000 42000 43000 44000 45000 46000 47000 48000 49000"
+    cpu_stock["cpu2", 3] = "target 2630400 2323200 2188800 2035200 1824000 1612800 1612800 1286400 1286400 1286400 1190400 1190400 1075200 960000"
+    cpu_stock["cpu5", 1] = "trig 25000 34000 37000 39000 41000 41500 42000 43000 45000 46000 47000 48000 49000 50000"
+    cpu_stock["cpu5", 2] = "clr 23000 32000 34000 37000 39000 41000 41500 42000 44000 45000 46000 47000 48000 49000"
+    cpu_stock["cpu5", 3] = "target 2630400 2323200 2188800 1824000 1497600 1401600 1286400 1286400 1286400 1286400 1190400 1190400 1075200 960000"
+    cpu_stock["cpu7", 1] = "trig 25000 32000 34000 37000 39000 40000 41000 41500 42000 43000 44000 45000 46000 47000 48000 50000"
+    cpu_stock["cpu7", 2] = "clr 23000 30000 32000 34000 37000 39000 40000 41000 41500 42000 43000 44000 45000 46000 47000 48000"
+    cpu_stock["cpu7", 3] = "target 2630400 2169600 1939200 1824000 1708800 1363200 1248000 1248000 1248000 1248000 1248000 1132800 1132800 1017600 1017600 1017600"
+    cpu_tuned["cpu0", 1] = "trig 25000 39000 40000 41000 42000 43000 45000 48000"
+    cpu_tuned["cpu0", 2] = "clr 23000 37000 39000 40000 41000 42000 43000 46000"
+    cpu_tuned["cpu0", 3] = "target 2035200 2035200 1804800 1689600 1574400 1459200 1344000 1017600"
+    cpu_tuned["cpu2", 1] = "trig 25000 34000 37000 39000 40000 41000 42000 43000 44000 45000 46000 47000 48000 49000 50000"
+    cpu_tuned["cpu2", 2] = "clr 23000 32000 34000 37000 38000 39000 41000 42000 43000 44000 45000 46000 47000 48000 49000"
+    cpu_tuned["cpu2", 3] = "target 2630400 2515200 2515200 2323200 2188800 2035200 1824000 1612800 1286400 1286400 1286400 1190400 1190400 1075200 960000"
+    cpu_tuned["cpu5", 1] = "trig 25000 34000 37000 39000 40000 41000 41500 42000 43000 44000 45000 46000 47000 48000 49000 50000"
+    cpu_tuned["cpu5", 2] = "clr 23000 32000 34000 37000 38000 39000 41000 41500 42000 43000 44000 45000 46000 47000 48000 49000"
+    cpu_tuned["cpu5", 3] = "target 2630400 2438400 2438400 2188800 2035200 1824000 1824000 1612800 1497600 1286400 1286400 1286400 1190400 1190400 1075200 960000"
+    cpu_tuned["cpu7", 1] = "trig 25000 32000 34000 37000 39000 40000 41000 41500 42000 43000 44000 45000 46000 47000 48000 50000"
+    cpu_tuned["cpu7", 2] = "clr 23000 30000 32000 34000 37000 39000 40000 41000 41500 42000 43000 44000 45000 46000 47000 48000"
+    cpu_tuned["cpu7", 3] = "target 2630400 2496000 2496000 2496000 2304000 2169600 1939200 1939200 1708800 1478400 1248000 1132800 1132800 1017600 1017600 1017600"
 }
 
 /^\[/ {
@@ -184,7 +256,7 @@ END {
     if (invalid)
         exit 3
     if (patched == 0)
-        printf "%s|UNCHANGED|-|no BAT sections\n", filename >> manifest
+        printf "%s|UNCHANGED|-|no matching thermal sections\n", filename >> manifest
 }
 ' "$INPUT" > "$OUTPUT"
 
