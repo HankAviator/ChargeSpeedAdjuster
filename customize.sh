@@ -1,3 +1,8 @@
+#!/system/bin/sh
+[ "$KSU" = true ] || abort "Install using KernelSU Next Manager."
+grep -qw overlay /proc/filesystems || abort "This kernel requires OverlayFS support."
+touch "$MODPATH/skip_mount" || abort "Cannot disable external module mounting."
+
 SKIPUNZIP=0
 REPLACE=""
 
@@ -25,16 +30,19 @@ ui_print "- Battery limits are removed; FCC and wireless charging use relaxed ma
 ui_print "- An empty Xiaomi writable profile directory is supported"
 ui_print "- An OS/profile change will force regeneration from the new sources"
 
-# Remove only obsolete modules with different IDs. Never delete ChargeSA while
-# Magisk is staging an update of ChargeSA itself.
-rm -rf /data/adb/modules/HeZheng
-
-# Rebuild any previous conventional overlay from the current immutable stock.
-rm -rf "$MODPATH/system"
-rm -rf "$MODPATH/runtime"
+# Remove only this installation's obsolete generated files.
+module_root=$(readlink -f "$MODPATH") || abort "Invalid module path."
+case "$module_root" in ""|/|/data|/data/adb|/data/adb/modules|/data/adb/modules_update) abort "Unsafe module path." ;; esac
+[ -f "$module_root/module.prop" ] || abort "Module metadata is missing."
+for stale in system runtime; do
+    resolved=$(readlink -f "$module_root/$stale") || abort "Invalid cache path."
+    [ "$resolved" = "$module_root/$stale" ] || abort "Cache path escapes module."
+    rm -rf -- "$resolved" || abort "Cannot clear old generated files."
+done
 rm -f "$MODPATH/thermal-bat"
 
 chmod 755 \
+    "$MODPATH/native-overlay.sh" \
     "$MODPATH/charge-event.sh" \
     "$MODPATH/edit.sh" \
     "$MODPATH/module-status.sh" \

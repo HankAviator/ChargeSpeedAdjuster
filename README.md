@@ -7,33 +7,26 @@ directory.
 
 ## Boot design
 
-1. Magisk runs `post-fs-data.sh` after `/data` is available.
-2. `edit.sh` mounts the immutable vendor, ODM, and root block devices read-only,
-   bypassing all active Magisk overlays.
-3. The generator inventories current immutable `thermal-*.conf` sources using
-   ODM, vendor, then system precedence. AES block candidates must pass strict
-   decryption and exact re-encryption; adjacent plaintext control files remain
-   untouched.
-4. The source manifest, build identity, converter, and patcher are hashed.
-5. Changed sources are decrypted, schema-validated, patched, encrypted, and
-   decrypted again to prove an exact crypto round trip.
-6. During installation, the validated files are staged under
-   `system/vendor/etc`, reproducing v4.2's Magisk vendor-overlay coverage.
-7. During early boot, the overlay backing files are refreshed in place and the
-   complete validated output directory is bind-mounted over
-   `/data/vendor/thermal/config`. After Kitsune establishes its magic mounts, a
-   late read-only check verifies every generated file byte-for-byte at
-   `/vendor/etc`. This works whether Xiaomi's real writable profile directory
-   is empty or already populated.
-8. After the overlays are verified, `service.sh` enables Xiaomi's wired and
-   wireless thermal-removal controls, validates their readback, and listens
-   for charging-path events so it can reassert a value if Xiaomi resets it.
+1. KernelSU Next runs `post-fs-data.sh` after `/data` becomes available.
+2. `edit.sh` reads immutable vendor, ODM, and system sources via private
+   read-only block-device mounts, bypassing existing systemless modifications.
+3. The source inventory, build identity, converter and patcher are hashed.
+   Changed profiles undergo strict decryption, schema validation, patching,
+   encryption and an exact decrypt/encrypt round trip.
+4. Validated vendor copies are staged in `runtime/vendor-overlay`. A native,
+   read-only OverlayFS mount merges these files with `/vendor/etc`, retaining
+   unrelated stock files. The mount source is `KSU`.
+5. A separately labelled generated directory is bind-mounted over
+   `/data/vendor/thermal/config`. Both mounts finish before thermal startup;
+   failures roll back mounts created by that invocation.
+6. `service.sh` verifies visible vendor bytes and labels, enables wired and
+   wireless thermal-removal controls and listens for charging-path events.
 
-If generation or early vendor-backing refresh fails, the writable profile
-directory is not mounted. The late visible-overlay audit records any mismatch
-in `runtime/vendor-overlay.log`. Magisk overlays and bind mounts disappear on
-reboot, so disabling or removing the module restores the real files
-automatically.
+Install with KernelSU Next Manager on a kernel supporting OverlayFS. No Magic
+Mount or mounting metamodule is required. `skip_mount` prevents external mounting;
+there is no automatic `system/` payload. Disable/remove and reboot to restore
+stock mount views. Generation and mount errors are recorded in `runtime` logs.
+The charging patch and charging control values are unchanged by this migration.
 
 On a phone previously modified by v4.2, the real `/data` files may already
 contain v4.2's permanent copies. This redesign never writes another restoration
@@ -136,7 +129,7 @@ The generated audit files are stored under the module's `runtime` directory:
 - `charge-controls.log`: driver thermal-removal writes and readback validation
 
 If early profile generation/mounting, late vendor-overlay verification,
-charging-control setup, or event-time control restoration fails, the Magisk
+charging-control setup, or event-time control restoration fails, the KernelSU Next
 module description is prefixed with `[MODULE INACTIVE]`. Each boot stage owns
 its failure state, so a later successful stage cannot hide an unrelated
 failure. The marker is removed automatically after all recorded components
@@ -168,7 +161,15 @@ created directories.
 2. Create and push the matching tag: `git tag v4.5` followed by
    `git push origin v4.5`.
 
-The release workflow builds a minimal Magisk-installable ZIP, verifies its
+The release workflow builds a minimal KernelSU Next-installable ZIP, verifies its
 contents, creates a SHA-256 checksum, and publishes both files in a GitHub
 Release with generated release notes. A tag that does not exactly match
 `module.prop` is rejected.
+
+Payloads are staged in private tmpfs mounts before OverlayFS mounting, so
+F2FS or encrypted `/data` need not support OverlayFS lower layers. These RAM
+copies and all overlays disappear on reboot.
+
+Run `tests/test-native-overlay.sh` as root on Android for isolated mount
+regression tests (merge, replacement, read-only behavior, repeat execution and
+rollback). It creates a private mount namespace and touches no active modules.

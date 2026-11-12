@@ -17,7 +17,8 @@ MANIFEST_FILE="$RUNTIME/patch-manifest.txt"
 SOURCE_MANIFEST_FILE="$RUNTIME/source-manifest.txt"
 LOG_FILE="$RUNTIME/generator.log"
 DATA_CONFIG=/data/vendor/thermal/config
-VENDOR_OVERLAY="$MODDIR/system/vendor/etc"
+VENDOR_OVERLAY="$RUNTIME/vendor-overlay"
+. "$MODDIR/native-overlay.sh" || exit 1
 PATCH_VERSION=11
 MOUNTED_STOCK=""
 BOUND_TARGETS=""
@@ -36,7 +37,21 @@ fail() {
     return 1
 }
 
+safe_remove() {
+    local candidate resolved module_root
+    module_root=$(readlink -f "$MODDIR") || return 1
+    [ -n "$module_root" ] && [ "$module_root" != / ] || return 1
+    for candidate in "$@"; do
+        [ -n "$candidate" ] || return 1
+        resolved=$(readlink -f "$candidate") || return 1
+        case "$resolved" in "$module_root/runtime/"*) ;; *) return 1 ;; esac
+        [ "$resolved" != "$module_root/runtime" ] || return 1
+        rm -rf -- "$resolved" || return 1
+    done
+}
+
 cleanup() {
+    native_overlay_rollback
     # Undo partial bind mounts from this invocation only.
     for target in $BOUND_TARGETS; do
         umount "$target" >/dev/null 2>&1 || true
@@ -47,7 +62,7 @@ cleanup() {
         umount "$target" >/dev/null 2>&1 || true
     done
 
-    [ -z "$TMPDIR" ] || rm -rf "$TMPDIR"
+    [ -z "$TMPDIR" ] || safe_remove "$TMPDIR"
 }
 
 trap cleanup EXIT
@@ -114,9 +129,13 @@ prepare_sources() {
     mount_stock_partition odm /odm || return 1
     STOCK_ODM="$STOCK_MOUNT"
 
-    # On this Xiaomi/Magisk build, /system is a directory in the root EROFS.
-    mount_stock_partition system_root / || return 1
-    STOCK_SYSTEM="$STOCK_MOUNT/system"
+    if awk '$2 == "/system" && ($3 == "erofs" || $3 == "ext4") { found=1 } END { exit !found }' /proc/mounts; then
+        mount_stock_partition system /system || return 1
+        STOCK_SYSTEM="$STOCK_MOUNT"
+    else
+        mount_stock_partition system_root / || return 1
+        STOCK_SYSTEM="$STOCK_MOUNT/system"
+    fi
 
     odm_count=$(find "$STOCK_ODM/etc" -maxdepth 1 -type f -name 'thermal-*.conf' 2>/dev/null | wc -l)
     vendor_count=$(find "$STOCK_VENDOR/etc" -maxdepth 1 -type f -name 'thermal-*.conf' 2>/dev/null | wc -l)
@@ -277,7 +296,7 @@ generate_profiles() {
         return 1
     }
 
-    rm -rf "$RUNTIME/generated.new" "$RUNTIME/generated.old"
+    safe_remove "$RUNTIME/generated.new" "$RUNTIME/generated.old"
     mv "$TMPDIR/edited_en" "$RUNTIME/generated.new" || return 1
 
     if [ -d "$GENERATED" ]; then
@@ -289,7 +308,7 @@ generate_profiles() {
         return 1
     fi
 
-    rm -rf "$RUNTIME/generated.old"
+    safe_remove "$RUNTIME/generated.old"
     cp -f "$TMPDIR/source.signature" "$SIGNATURE_FILE.new" || return 1
     mv -f "$SIGNATURE_FILE.new" "$SIGNATURE_FILE" || return 1
     cp -f "$TMPDIR/patch-manifest.txt" "$MANIFEST_FILE.new" || return 1
@@ -310,84 +329,42 @@ generate_profiles() {
 }
 
 stage_vendor_profiles() {
-    mkdir -p "$VENDOR_OVERLAY" || return 1
-
-    # Installation runs before Magisk constructs the next boot's overlay, so
-    # replace the staged set atomically at the directory level. This never
-    # writes to the real /vendor partition.
-    rm -rf "$MODDIR/system/vendor/etc.new" "$MODDIR/system/vendor/etc.old"
-    mkdir -p "$MODDIR/system/vendor/etc.new" || return 1
-
+    # A separate copy keeps vendor SELinux labels independent of the data cache.
+    safe_remove "$VENDOR_OVERLAY.new" "$VENDOR_OVERLAY.old" || return 1
+    mkdir -p "$VENDOR_OVERLAY.new" || return 1
     staged=0
     for source in "$GENERATED"/thermal-*.conf; do
         [ -f "$source" ] || continue
-        cp -f "$source" "$MODDIR/system/vendor/etc.new/${source##*/}" || return 1
+        cp -f "$source" "$VENDOR_OVERLAY.new/${source##*/}" || return 1
         staged=$((staged + 1))
     done
-    [ "$staged" -gt 0 ] || {
-        fail "no generated profiles are available for the vendor overlay"
-        return 1
-    }
-
+    [ "$staged" -gt 0 ] || return 1
     if [ -d "$VENDOR_OVERLAY" ]; then
-        mv "$VENDOR_OVERLAY" "$MODDIR/system/vendor/etc.old" || return 1
+        mv "$VENDOR_OVERLAY" "$VENDOR_OVERLAY.old" || return 1
     fi
-    if ! mv "$MODDIR/system/vendor/etc.new" "$VENDOR_OVERLAY"; then
-        [ ! -d "$MODDIR/system/vendor/etc.old" ] || \
-            mv "$MODDIR/system/vendor/etc.old" "$VENDOR_OVERLAY"
+    if ! mv "$VENDOR_OVERLAY.new" "$VENDOR_OVERLAY"; then
+        [ ! -d "$VENDOR_OVERLAY.old" ] || mv "$VENDOR_OVERLAY.old" "$VENDOR_OVERLAY"
         return 1
     fi
-    rm -rf "$MODDIR/system/vendor/etc.old"
-
-    chmod 755 "$MODDIR/system" "$MODDIR/system/vendor" "$VENDOR_OVERLAY"
+    safe_remove "$VENDOR_OVERLAY.old" || return 1
+    chmod 755 "$VENDOR_OVERLAY"
     chmod 644 "$VENDOR_OVERLAY"/thermal-*.conf
-    chown 0:0 "$MODDIR/system" "$MODDIR/system/vendor" "$VENDOR_OVERLAY" \
-        "$VENDOR_OVERLAY"/thermal-*.conf
-    log "staged $staged validated profiles for Magisk's /vendor/etc overlay"
-}
-
-sync_vendor_profiles() {
-    [ -d "$VENDOR_OVERLAY" ] || {
-        fail "the staged /vendor/etc overlay is missing; reinstall the module"
-        return 1
-    }
-
-    expected=0
-    for source in "$GENERATED"/thermal-*.conf; do
-        [ -f "$source" ] || continue
-        filename=${source##*/}
-        backing="$VENDOR_OVERLAY/$filename"
-        # The backing file must pre-exist so Magisk can expose the path later
-        # in this boot. Kitsune applies magic mounts after module post-fs-data
-        # scripts, so verification of /vendor/etc belongs in service.sh.
-        [ -f "$backing" ] || {
-            fail "new vendor overlay path requires another module installation: $filename"
-            return 1
-        }
-        cat "$source" > "$backing" || {
-            fail "cannot refresh vendor overlay backing file: $filename"
-            return 1
-        }
-        cmp -s "$source" "$backing" || {
-            fail "vendor overlay backing mismatch: $filename"
-            return 1
-        }
-        expected=$((expected + 1))
-    done
-
-    [ "$expected" -gt 0 ] || {
-        fail "no generated vendor profiles were synchronized"
-        return 1
-    }
-    log "refreshed $expected staged profiles before Magisk's /vendor/etc overlay"
+    chown -R 0:0 "$VENDOR_OVERLAY"
+    log "staged $staged profiles for native /vendor/etc OverlayFS"
 }
 
 bind_profiles() {
     boot_id=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
     if [ -n "$boot_id" ] && [ -f "$RUNTIME/mounted.boot-id" ] && \
         [ "$(cat "$RUNTIME/mounted.boot-id")" = "$boot_id" ]; then
-        if awk -v wanted="$DATA_CONFIG" '$2 == wanted { found=1 } END { exit !found }' /proc/mounts; then
-            log "verified generated profile directory already mounted for this boot"
+        if awk -v wanted="$DATA_CONFIG" '$2 == wanted { found=1 } END { exit !found }' /proc/mounts &&
+           awk '$1 == "KSU" && $2 == "/vendor/etc" && $3 == "overlay" { found=1 } END { exit !found }' /proc/mounts; then
+            for source in "$GENERATED"/thermal-*.conf; do
+                [ -f "$source" ] || continue
+                cmp -s "$source" "/vendor/etc/${source##*/}" || return 1
+                cmp -s "$source" "$DATA_CONFIG/${source##*/}" || return 1
+            done
+            log "verified generated profiles already mounted for this boot"
             return 0
         fi
         fail "mount marker exists but the generated profile directory is not mounted"
@@ -413,6 +390,8 @@ bind_profiles() {
         fail "no generated profiles are available to mount"
         return 1
     }
+
+    native_overlay "$VENDOR_OVERLAY" /vendor/etc || return 1
 
     mount -o bind "$GENERATED" "$DATA_CONFIG" || {
         fail "cannot bind generated profiles over $DATA_CONFIG"
@@ -445,10 +424,11 @@ bind_profiles() {
     esac
 
     # The mounts are now committed; cleanup must not undo them.
-    BOUND_TARGETS=""
-    echo "$boot_id" > "$RUNTIME/mounted.boot-id"
+    echo "$boot_id" > "$RUNTIME/mounted.boot-id" || return 1
     chmod 600 "$RUNTIME/mounted.boot-id"
-    log "bind-mounted directory containing $profile_count validated profiles before thermal service startup"
+    log "mounted $profile_count validated profiles before thermal service startup"
+    BOUND_TARGETS=""
+    OVERLAY_MOUNTS=""
 }
 
 case "$MODE" in
@@ -456,9 +436,15 @@ case "$MODE" in
     *) fail "unknown mode: $MODE"; exit 2 ;;
 esac
 
+if [ "$MODE" = boot ] && [ -f "$RUNTIME/mounted.boot-id" ] &&
+   [ "$(cat "$RUNTIME/mounted.boot-id")" = "$(cat /proc/sys/kernel/random/boot_id)" ]; then
+    bind_profiles
+    exit $?
+fi
+
 : > "$LOG_FILE"
 TMPDIR="$RUNTIME/work.$$"
-rm -rf "$TMPDIR"
+safe_remove "$TMPDIR"
 mkdir -p "$TMPDIR" || exit 1
 
 if ! prepare_sources; then
@@ -475,20 +461,14 @@ else
     fi
 fi
 
-if [ "$MODE" = generate ]; then
-    if ! stage_vendor_profiles; then
-        log "vendor overlay staging failed"
-        exit 1
-    fi
+if ! stage_vendor_profiles; then
+    log "vendor overlay staging failed"
+    exit 1
 fi
 
 if [ "$MODE" = boot ]; then
-    if ! sync_vendor_profiles; then
-        log "vendor overlay refresh failed; leaving /data unmounted"
-        exit 1
-    fi
     if ! bind_profiles; then
-        log "mounting failed; leaving current stock files unmounted"
+        log "mounting failed; rolling back this invocation"
         exit 1
     fi
 fi

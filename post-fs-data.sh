@@ -1,15 +1,10 @@
 #!/system/bin/sh
-
-# Run in Magisk's blocking early-boot stage, after /data is available and
-# before Xiaomi's late-start thermal daemon normally reads its profiles.
-# Kitsune applies module magic mounts after module post-fs-data scripts. Here,
-# edit.sh refreshes their backing files and mounts the writable data cache;
-# service.sh verifies the visible /vendor/etc overlay later in the boot.
-
+# KernelSU Next runs this blocking stage before Android services start.
 MODDIR=${0%/*}
 LOG="$MODDIR/runtime/post-fs-data.log"
 STATUS="$MODDIR/module-status.sh"
 
+[ ! -f "$MODDIR/disable" ] && [ ! -f "$MODDIR/remove" ] || exit 0
 mkdir -p "$MODDIR/runtime"
 sh "$STATUS" fail boot "profile generation and mounting did not complete" || true
 if ! sh "$MODDIR/edit.sh" boot > "$LOG" 2>&1; then
@@ -19,8 +14,7 @@ if ! sh "$MODDIR/edit.sh" boot > "$LOG" 2>&1; then
     exit 0
 fi
 
-# Keep the module marked inactive until the late Magisk overlay and charging
-# control verification completes. This also exposes a service that never ran.
+# Keep the module marked inactive until service verification completes.
 sh "$STATUS" fail service "late overlay and charging-control verification pending" || \
     echo "ChargeSpeedAdjuster: ERROR: could not set pending service status" >> "$LOG"
 sh "$STATUS" pass boot || \

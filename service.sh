@@ -1,10 +1,7 @@
 #!/system/bin/sh
-
-# Verify Magisk's visible vendor overlay after magic mounts are established,
-# then keep Xiaomi's independent wired and wireless thermal-removal controls
-# enabled. The mapped wireless monitor still applies its mitigation states.
-
+# Verify the native early-boot overlay, then restore charging controls.
 MODDIR=${0%/*}
+[ ! -f "$MODDIR/disable" ] && [ ! -f "$MODDIR/remove" ] || exit 0
 GENERATED="$MODDIR/runtime/generated"
 LOG="$MODDIR/runtime/vendor-overlay.log"
 CHARGE_LOG="$MODDIR/runtime/charge-controls.log"

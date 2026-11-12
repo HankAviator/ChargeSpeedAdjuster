@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   release:
-    name: Package Magisk module
+    name: Package KernelSU Next module
     runs-on: ubuntu-latest
 
     steps:
@@ -74,7 +74,9 @@ jobs:
           install -m 0644 META-INF/com/google/android/updater-script \
             "${package_dir}/META-INF/com/google/android/updater-script"
           install -m 0644 module.prop "${package_dir}/module.prop"
+          touch "${package_dir}/skip_mount"
           install -m 0755 \
+            native-overlay.sh \
             charge-event.sh \
             customize.sh \
             edit.sh \
@@ -109,6 +111,7 @@ jobs:
             META-INF/com/google/android/update-binary \
             META-INF/com/google/android/updater-script \
             module.prop \
+            native-overlay.sh \
             charge-event.sh \
             customize.sh \
             edit.sh \
@@ -135,8 +138,8 @@ jobs:
 
           archive="dist/ChargeSpeedAdjuster-${GITHUB_REF_NAME}.zip"
           gh release create "${GITHUB_REF_NAME}" \
-            "${archive}#Magisk module" \
+            "${archive}#KernelSU Next module" \
             "${archive}.sha256#SHA-256 checksum" \
             --verify-tag \
             --generate-notes \
-            --title "ChargeSpeedAdjuster ${GITHUB_REF_NAME}"
+            --title "${GITHUB_REF_NAME}"
