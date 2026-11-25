@@ -5,7 +5,6 @@ MODDIR=${0%/*}
 GENERATED="$MODDIR/runtime/generated"
 LOG="$MODDIR/runtime/vendor-overlay.log"
 CHARGE_LOG="$MODDIR/runtime/charge-controls.log"
-UEVENT_PID="$MODDIR/runtime/charge-uevent.pid"
 STATUS="$MODDIR/module-status.sh"
 VENDOR_CONFIG=/vendor/etc
 WIRED_REMOVE=${WIRED_REMOVE:-/sys/class/qcom-battery/thermal_remove}
@@ -82,19 +81,16 @@ fi
 echo "ChargeSpeedAdjuster: verified wired and wireless thermal removal" >> "$CHARGE_LOG"
 
 # Xiaomi resets these firmware properties when a charging path is detached or
-# reconfigured. Block on kernel uevents instead of polling or using a timer.
-if ! command -v busybox >/dev/null 2>&1; then
-    echo "ChargeSpeedAdjuster: ERROR: BusyBox is required for charge uevents" >> "$CHARGE_LOG"
-    sh "$STATUS" fail service "BusyBox charging-event listener is unavailable" || true
+# reconfigured. Block on kernel uevents and schedule rechecks only as needed.
+if [ ! -x "$MODDIR/charge-uevent" ]; then
+    echo "ChargeSpeedAdjuster: ERROR: charging-event listener is unavailable" >> "$CHARGE_LOG"
+    sh "$STATUS" fail service "charging-event listener is unavailable" || true
     exit 1
 fi
 
-if ! sh "$STATUS" pass event ||
-   ! sh "$STATUS" pass service; then
+if ! sh "$STATUS" pass service; then
     echo "ChargeSpeedAdjuster: ERROR: could not clear module inactive status" >> "$CHARGE_LOG"
     exit 1
 fi
 
-echo $$ > "$UEVENT_PID"
-echo "ChargeSpeedAdjuster: listening for charging-path uevents" >> "$CHARGE_LOG"
-exec busybox uevent "$MODDIR/charge-event.sh"
+exec "$MODDIR/charge-uevent" "$MODDIR"

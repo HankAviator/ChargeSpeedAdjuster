@@ -103,12 +103,13 @@ to apply its `wlscharge_control_limit` states independently:
 ```
 
 Xiaomi can reset these controls when a charging path is detached or
-reconfigured. The service blocks on kernel USB/wireless power-supply events;
-it has no periodic polling timer and holds no wakelock. On a relevant event it
-checks immediately, then after one and three seconds to catch a delayed reset,
-and restores both controls to `1` only when needed. If the module is disabled,
-the event handler no longer reapplies the controls. Uninstall stops the
-listener and restores the controls to `0` immediately.
+reconfigured. The listener filters kernel uevents before invoking the charging
+handler. It checks immediately on the first USB or wireless event, then after
+one and three seconds to catch delayed resets. A burst shares the pending
+checks, and the final check runs three seconds after the last notification.
+There is no periodic polling or wakelock. If the module is disabled, the event
+handler stops reapplying the controls. Uninstall waits for the listener to
+finish any in-progress check before restoring the controls to `0`.
 
 `StepChgJeit` is the battery firmware's temperature-, voltage-, and
 state-of-charge-dependent FCC/FV curve. On the tested Xiaomi 14 (`houji`),

@@ -44,13 +44,14 @@ rm -f "$MODPATH/thermal-bat"
 chmod 755 \
     "$MODPATH/native-overlay.sh" \
     "$MODPATH/charge-event.sh" \
+    "$MODPATH/charge-uevent" \
     "$MODPATH/edit.sh" \
     "$MODPATH/module-status.sh" \
     "$MODPATH/patch-thermal.sh" \
     "$MODPATH/post-fs-data.sh" \
     "$MODPATH/service.sh" \
     "$MODPATH/uninstall.sh" \
-    "$MODPATH/miui-thermal"
+    "$MODPATH/miui-thermal" || abort "Cannot set module executable permissions."
 
 # Validate compatibility and prepare the first cache now. No profiles are
 # mounted during installation; post-fs-data.sh applies them after reboot.

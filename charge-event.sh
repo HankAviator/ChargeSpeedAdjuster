@@ -1,7 +1,6 @@
 #!/system/bin/sh
 
-# BusyBox uevent supplies kernel-event fields through the environment. Ignore
-# every event except USB and wireless power-supply changes.
+# Run one control check. charge-uevent filters and schedules the checks.
 
 MODDIR=${0%/*}
 CHARGE_LOG="$MODDIR/runtime/charge-controls.log"
@@ -10,9 +9,9 @@ WIRELESS_REMOVE=${WIRELESS_REMOVE:-/sys/class/qcom-battery/wls_thermal_remove}
 TEMP_LIMIT_REMOVE=${TEMP_LIMIT_REMOVE:-/sys/class/qcom-battery/remove_temp_limit}
 STATUS="$MODDIR/module-status.sh"
 
-case "$SUBSYSTEM:$POWER_SUPPLY_NAME:$DEVPATH" in
-    power_supply:usb:*|power_supply:wireless:*) ;;
-    *) exit 0 ;;
+case "${POWER_SUPPLY_NAME:-}" in
+    usb|wireless|startup|overrun) ;;
+    *) exit 2 ;;
 esac
 
 restore_controls() {
@@ -59,14 +58,3 @@ apply_controls() {
 }
 
 apply_controls
-
-# Some firmware resets happen shortly after the detach notification. These are
-# ordinary non-wakeup sleeps and run only after a relevant charging event.
-(
-    sleep 1
-    apply_controls
-    sleep 2
-    apply_controls
-) &
-
-exit 0

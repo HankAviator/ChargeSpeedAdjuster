@@ -22,18 +22,19 @@ printf '0\n' > "$WIRED_REMOVE"
 printf '0\n' > "$WIRELESS_REMOVE"
 printf '7\n' > "$TEMP_LIMIT_REMOVE"
 
-SUBSYSTEM=power_supply POWER_SUPPLY_NAME=usb DEVPATH=/devices/usb \
-    sh "$WORK/charge-event.sh"
-sleep 4
+POWER_SUPPLY_NAME=usb sh "$WORK/charge-event.sh"
 
 [ "$(cat "$WIRED_REMOVE")" = 1 ]
 [ "$(cat "$WIRELESS_REMOVE")" = 1 ]
 [ "$(cat "$TEMP_LIMIT_REMOVE")" = 7 ]
 
+# A subsequent check must restore a control reset by firmware.
+printf '0\n' > "$WIRELESS_REMOVE"
+POWER_SUPPLY_NAME=wireless sh "$WORK/charge-event.sh"
+[ "$(cat "$WIRELESS_REMOVE")" = 1 ]
+
 touch "$WORK/disable"
-SUBSYSTEM=power_supply POWER_SUPPLY_NAME=usb DEVPATH=/devices/usb \
-    sh "$WORK/charge-event.sh"
-sleep 4
+POWER_SUPPLY_NAME=wireless sh "$WORK/charge-event.sh"
 
 [ "$(cat "$WIRED_REMOVE")" = 0 ]
 [ "$(cat "$WIRELESS_REMOVE")" = 0 ]
