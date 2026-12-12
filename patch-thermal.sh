@@ -173,8 +173,8 @@ function flush_section(    i, fields, field, algo, device, sensor, schema) {
             # Temperatures are millidegrees Celsius. FCC values are mA. The
             # clear points provide 0.5 C hysteresis below each upward trigger.
             section[proportion_index] = "proportion\t0"
-            section[trig_index] = "trig\t15000\t40000\t41300\t43500\t44500\t47000"
-            section[clr_index] = "clr\t14000\t39500\t40800\t43000\t44000\t46500"
+            section[trig_index] = "trig\t15000\t40000\t42300\t44500\t45500\t47000"
+            section[clr_index] = "clr\t14000\t39500\t41800\t44000\t45000\t46500"
             section[target_index] = "target\t0\t40500\t42500\t44000\t45000\t47000"
             section[ks_index] = "ks\t0\t6500000\t6500000\t6500000\t6500000\t6500000"
             section[ki_index] = "ki\t0\t100000\t100000\t100000\t100000\t100000"
