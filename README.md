@@ -55,12 +55,14 @@ FCC/SIC controller with an explicit relaxed curve:
 | Virtual temperature band | Target | FCC range | Approx. battery power |
 | --- | --- | --- | --- |
 | Below 40 C | Unregulated by this profile | Up to 20.9 A | Up to 90 W |
-| 40-42.3 C | 40.5 C | 9.3-16.28 A | 40-70 W |
-| 42.3-44.5 C | 42.5 C | 6.98-13.95 A | 30-60 W |
-| 44.5-45.5 C | 44 C | 4.65-11.63 A | 20-50 W |
-| 45.5-47 C | 45 C | 3.5-9.3 A | 15-40 W |
-| 47 C and above | 47 C | 2.33-6.98 A | 10-30 W |
+| 40-42.3 C | 40.5 C | 13.95-20.9 A | 60-90 W |
+| 42.3-44.5 C | 42.5 C | 11.63-16.28 A | 50-70 W |
+| 44.5-45.5 C | 44 C | 6.98-11.63 A | 30-50 W |
+| 45.5-47 C | 45 C | 4.65-9.3 A | 20-40 W |
+| 47 C and above | 47 C | 3.5-6.98 A | 15-30 W |
 
+  These ranges bound the SIC controller’s current request. Other firmware
+  limits can reduce actual battery power below the listed minimum.
   Each transition clears 0.5 C below its trigger to avoid rapid band changes.
 - In `monitor`/`wireless_charge` sections, stock mitigation states use a
   dedicated wireless temperature curve:
