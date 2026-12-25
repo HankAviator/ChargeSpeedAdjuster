@@ -1,6 +1,6 @@
 id=ChargeSA
 name=ChargeSpeedAdjuster
-version=v4.9.4
-versionCode=2612171
+version=v4.9.5
+versionCode=2612251
 author=HankAviator, Misifu
 description=Remove Xiaomi charging thermal limits with reversible current-stock overlays

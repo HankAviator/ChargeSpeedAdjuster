@@ -180,7 +180,7 @@ function flush_section(    i, fields, field, algo, device, sensor, schema) {
             section[ki_index] = "ki\t0\t100000\t100000\t100000\t100000\t100000"
             section[kc_index] = "kc\t0\t0\t0\t0\t0\t0"
             section[max_index] = "max\t20900\t20900\t16280\t11630\t9300\t6980"
-            section[min_index] = "min\t20900\t13950\t11630\t6980\t4650\t3500"
+            section[min_index] = "min\t20900\t13950\t8140\t4650\t3500\t3500"
             printf "%s|PATCHED|%s|relaxed bounded FCC/SIC curve installed\n",
                 filename, header >> manifest
             patched++

@@ -56,9 +56,9 @@ FCC/SIC controller with an explicit relaxed curve:
 | --- | --- | --- | --- |
 | Below 40 C | Unregulated by this profile | Up to 20.9 A | Up to 90 W |
 | 40-42.3 C | 40.5 C | 13.95-20.9 A | 60-90 W |
-| 42.3-44.5 C | 42.5 C | 11.63-16.28 A | 50-70 W |
-| 44.5-45.5 C | 44 C | 6.98-11.63 A | 30-50 W |
-| 45.5-47 C | 45 C | 4.65-9.3 A | 20-40 W |
+| 42.3-44.5 C | 42.5 C | 8.14-16.28 A | 35-70 W |
+| 44.5-45.5 C | 44 C | 4.65-11.63 A | 20-50 W |
+| 45.5-47 C | 45 C | 3.5-9.3 A | 15-40 W |
 | 47 C and above | 47 C | 3.5-6.98 A | 15-30 W |
 
   These ranges bound the SIC controller’s current request. Other firmware
